@@ -1,0 +1,61 @@
+# GridShield - Docker Compose
+# Runs the full application stack locally
+# Usage: docker compose up --build
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: gridshield-db
+    environment:
+      POSTGRES_DB: gridshield
+      POSTGRES_USER: gridshield
+      POSTGRES_PASSWORD: gridshield123
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/init_db.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gridshield"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gridshield-net
+
+  # Flask Backend
+  backend:
+    build: ./backend
+    container_name: gridshield-backend
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: gridshield
+      DB_USER: gridshield
+      DB_PASSWORD: gridshield123
+    ports:
+      - "5001:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - gridshield-net
+
+  # React Frontend (Nginx)
+  frontend:
+    build: ./frontend
+    container_name: gridshield-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks:
+      - gridshield-net
+
+volumes:
+  pgdata:
+
+networks:
+  gridshield-net:
+    driver: bridge

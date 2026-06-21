@@ -1,0 +1,18 @@
+# GridShield - Elasticsearch Configuration
+# Single-node setup for development/college project
+
+cluster.name: gridshield-logging
+node.name: es-node-1
+
+# Single node discovery
+discovery.type: single-node
+
+# Network
+network.host: 0.0.0.0
+http.port: 9200
+
+# Disable security for dev (NOT for production)
+xpack.security.enabled: false
+
+# Memory settings
+bootstrap.memory_lock: true

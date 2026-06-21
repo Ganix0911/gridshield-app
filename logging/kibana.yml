@@ -1,0 +1,11 @@
+# GridShield - Kibana Configuration
+
+server.name: gridshield-kibana
+server.host: "0.0.0.0"
+server.port: 5601
+
+# Elasticsearch connection
+elasticsearch.hosts: ["http://elasticsearch:9200"]
+
+# Disable telemetry
+telemetry.enabled: false

@@ -1,0 +1,125 @@
+// GridShield - Jenkins CI/CD Pipeline
+// Stages: Checkout → Install → Test → Build → Push → Deploy
+
+pipeline {
+    agent any
+
+    environment {
+        DOCKER_HUB_CREDENTIALS = credentials('docker-hub-credentials')
+        DOCKER_HUB_USER = "${DOCKER_HUB_CREDENTIALS_USR}"
+        KUBECONFIG = credentials('kubeconfig')
+    }
+
+    stages {
+        // Stage 1: Checkout source code
+        stage('Checkout') {
+            steps {
+                echo '📥 Checking out source code...'
+                checkout scm
+            }
+        }
+
+        // Stage 2: Install dependencies
+        stage('Install Dependencies') {
+            parallel {
+                stage('Backend Dependencies') {
+                    steps {
+                        echo '🐍 Installing Python dependencies...'
+                        dir('backend') {
+                            sh 'pip install -r requirements.txt'
+                        }
+                    }
+                }
+                stage('Frontend Dependencies') {
+                    steps {
+                        echo '⚛️ Installing Node dependencies...'
+                        dir('frontend') {
+                            sh 'npm install'
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stage 3: Run tests
+        stage('Run Tests') {
+            parallel {
+                stage('Backend Tests') {
+                    steps {
+                        echo '🧪 Running Python tests...'
+                        dir('backend') {
+                            sh 'pytest tests/ -v --tb=short'
+                        }
+                    }
+                }
+                stage('Frontend Tests') {
+                    steps {
+                        echo '🧪 Running React tests...'
+                        dir('frontend') {
+                            sh 'npm test'
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stage 4: Build Docker images
+        stage('Build Docker Images') {
+            steps {
+                echo '🐳 Building Docker images...'
+                sh 'docker build -t ${DOCKER_HUB_USER}/gridshield-backend:${BUILD_NUMBER} ./backend'
+                sh 'docker build -t ${DOCKER_HUB_USER}/gridshield-frontend:${BUILD_NUMBER} ./frontend'
+                // Also tag as latest
+                sh 'docker tag ${DOCKER_HUB_USER}/gridshield-backend:${BUILD_NUMBER} ${DOCKER_HUB_USER}/gridshield-backend:latest'
+                sh 'docker tag ${DOCKER_HUB_USER}/gridshield-frontend:${BUILD_NUMBER} ${DOCKER_HUB_USER}/gridshield-frontend:latest'
+            }
+        }
+
+        // Stage 5: Push images to Docker Hub
+        stage('Push Images') {
+            steps {
+                echo '📤 Pushing images to Docker Hub...'
+                sh 'echo ${DOCKER_HUB_CREDENTIALS_PSW} | docker login -u ${DOCKER_HUB_CREDENTIALS_USR} --password-stdin'
+                sh 'docker push ${DOCKER_HUB_USER}/gridshield-backend:${BUILD_NUMBER}'
+                sh 'docker push ${DOCKER_HUB_USER}/gridshield-backend:latest'
+                sh 'docker push ${DOCKER_HUB_USER}/gridshield-frontend:${BUILD_NUMBER}'
+                sh 'docker push ${DOCKER_HUB_USER}/gridshield-frontend:latest'
+            }
+        }
+
+        // Stage 6: Deploy to Kubernetes
+        stage('Deploy to Kubernetes') {
+            steps {
+                echo '☸️ Deploying to Kubernetes...'
+                sh 'kubectl apply -f k8s/configmap.yaml'
+                sh 'kubectl apply -f k8s/secrets.yaml'
+                sh 'kubectl apply -f k8s/postgres-deployment.yaml'
+                sh 'kubectl apply -f k8s/services.yaml'
+                sh 'kubectl apply -f k8s/backend-deployment.yaml'
+                sh 'kubectl apply -f k8s/frontend-deployment.yaml'
+                sh 'kubectl apply -f k8s/hpa.yaml'
+
+                // Update image tags
+                sh "kubectl set image deployment/backend backend=${DOCKER_HUB_USER}/gridshield-backend:${BUILD_NUMBER}"
+                sh "kubectl set image deployment/frontend frontend=${DOCKER_HUB_USER}/gridshield-frontend:${BUILD_NUMBER}"
+
+                // Verify rollout
+                sh 'kubectl rollout status deployment/backend --timeout=120s'
+                sh 'kubectl rollout status deployment/frontend --timeout=120s'
+            }
+        }
+    }
+
+    post {
+        success {
+            echo '✅ Pipeline completed successfully!'
+        }
+        failure {
+            echo '❌ Pipeline failed. Check logs above.'
+        }
+        always {
+            // Cleanup Docker images
+            sh 'docker logout || true'
+        }
+    }
+}
